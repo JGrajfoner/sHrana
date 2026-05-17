@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="shrana_background">#FFFFFBF0</color>
+    <color name="shrana_text">#FF222222</color>
+    <color name="shrana_yellow">#FFFFE85A</color>
+    <color name="shrana_yellow_dark">#FFF5D000</color>
+    <color name="shrana_light">#FFF4F4F4</color>
+    <color name="shrana_border">#FFD6D6D6</color>
+    <color name="shrana_heart">#FFE53935</color>
+</resources>

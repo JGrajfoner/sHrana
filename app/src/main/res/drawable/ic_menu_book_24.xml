@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/shrana_text"
+        android:pathData="M21,4H3C1.9,4 1,4.9 1,6v13c0,0.55 0.45,1 1,1h20c0.55,0 1,-0.45 1,-1V6c0,-1.1 -0.9,-2 -2,-2zM11,18H3V6h8v12zM21,18h-8V6h8v12zM5,9.5h4V8H5v1.5zM5,12.5h4V11H5v1.5zM15,9.5h4V8h-4v1.5zM15,12.5h4V11h-4v1.5z" />
+</vector>

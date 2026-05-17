@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/main"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/shrana_background"
+    android:orientation="vertical"
+    tools:context=".MainActivity">
+
+    <FrameLayout
+        android:id="@+id/contentFrame"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <LinearLayout
+        android:id="@+id/bottomNavigation"
+        android:layout_width="match_parent"
+        android:layout_height="72dp"
+        android:background="@color/white"
+        android:elevation="8dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp">
+
+        <Button
+            android:id="@+id/tabCalendar"
+            style="@style/ShranaTabButton"
+            android:drawableTop="@drawable/ic_calendar_month_24"
+            android:drawablePadding="2dp"
+            android:text="Koledar" />
+
+        <Button
+            android:id="@+id/tabShopping"
+            style="@style/ShranaTabButton"
+            android:drawableTop="@drawable/ic_shopping_cart_24"
+            android:drawablePadding="2dp"
+            android:text="Seznam" />
+
+        <Button
+            android:id="@+id/tabRecipes"
+            style="@style/ShranaTabButton"
+            android:drawableTop="@drawable/ic_menu_book_24"
+            android:drawablePadding="2dp"
+            android:text="Recepti" />
+
+        <Button
+            android:id="@+id/tabTimers"
+            style="@style/ShranaTabButton"
+            android:drawableTop="@drawable/ic_timer_24"
+            android:drawablePadding="2dp"
+            android:text="Časovniki" />
+
+        <Button
+            android:id="@+id/tabAssistant"
+            style="@style/ShranaTabButton"
+            android:drawableTop="@drawable/ic_tune_24"
+            android:drawablePadding="2dp"
+            android:text="Pomočnik" />
+    </LinearLayout>
+</LinearLayout>
