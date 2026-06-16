@@ -37,6 +37,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -97,9 +98,20 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);
+
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_main);
+
+        getWindow().setStatusBarColor(getColorCompat(R.color.shrana_background));
+        getWindow().setNavigationBarColor(getColorCompat(R.color.shrana_background));
+
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR |
+                        View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        );
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -221,7 +233,7 @@ public class MainActivity extends AppCompatActivity {
         search.setPadding(dp(12), 0, dp(12), 0);
         searchRow.addView(search, new LinearLayout.LayoutParams(0, dp(48), 1));
 
-        ImageButton filterBtn = iconButton(R.drawable.ic_tune_24, "Filtri");
+        ImageButton filterBtn = iconButton(R.drawable.ic_filter_list_24, "Filtri");
         searchRow.addView(filterBtn, new LinearLayout.LayoutParams(dp(52), dp(48)));
 
         ImageButton favToggle = iconButton(isFavoritesToggleOn ? R.drawable.ic_favorite_24 : R.drawable.ic_favorite_border_24, "Priljubljeni");
@@ -481,7 +493,7 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         ImageButton back = iconButton(R.drawable.ic_arrow_back_24, "Nazaj");
-        ImageButton edit = iconButton(R.drawable.ic_tune_24, "Uredi");
+        ImageButton edit = iconButton(R.drawable.edit_24px, "Uredi");
         ImageButton heart = iconButton(recipe.favorite ? R.drawable.ic_favorite_24 : R.drawable.ic_favorite_border_24, "Fav");
         if (recipe.favorite) heart.setColorFilter(getColorCompat(R.color.shrana_heart));
         
@@ -705,7 +717,7 @@ public class MainActivity extends AppCompatActivity {
 
         LinearLayout btns = new LinearLayout(this);
         Button cancel = smallButton("Prekliči");
-        Button save = yellowButton("Shrani", R.drawable.ic_add_black_24);
+        Button save = yellowButton("Shrani", R.drawable.save_24px);
         btns.addView(cancel, new LinearLayout.LayoutParams(0, dp(50), 1));
         btns.addView(save, new LinearLayout.LayoutParams(0, dp(50), 1));
         root.addView(btns);
