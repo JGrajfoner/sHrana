@@ -75,8 +75,8 @@ public class MainActivity extends AppCompatActivity {
 
     private boolean isFavoritesToggleOn = false;
     private String currentSearchQuery = "";
-    
-    private ActivityResultLauncher<String> imagePickerLauncher;
+    private boolean recipeSelectionMode = false;
+    private ActivityResultLauncher<String[]> imagePickerLauncher;
     private ImageView currentImagePreview;
     private String currentSelectedImageUri;
 
@@ -100,15 +100,26 @@ public class MainActivity extends AppCompatActivity {
         tabTimers = findViewById(R.id.tabTimers);
         tabAssistant = findViewById(R.id.tabAssistant);
 
-        imagePickerLauncher = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+        imagePickerLauncher = registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
             if (uri != null) {
                 try {
-                    getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                } catch (Exception ignored) {}
-                currentSelectedImageUri = uri.toString();
-                if (currentImagePreview != null) {
-                    currentImagePreview.setImageURI(uri);
-                    currentImagePreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    final int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+                    getContentResolver().takePersistableUriPermission(uri, takeFlags);
+
+                    currentSelectedImageUri = uri.toString();
+
+                    if (currentImagePreview != null) {
+                        currentImagePreview.setImageURI(uri);
+                        currentImagePreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    }
+                } catch (SecurityException e) {
+                    currentSelectedImageUri = null;
+
+                    if (currentImagePreview != null) {
+                        currentImagePreview.setImageResource(R.drawable.bg_image_placeholder);
+                    }
+
+                    Toast.makeText(this, "Slike ni bilo mogoče trajno shraniti.", Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -163,15 +174,86 @@ public class MainActivity extends AppCompatActivity {
         list.setDivider(null);
         RecipeAdapter adapter = new RecipeAdapter(this, getFilteredRecipes());
         list.setAdapter(adapter);
-        list.setOnItemClickListener((p, v, pos, id) -> showRecipeDetail(adapter.getItem(pos)));
+
+        list.setOnItemClickListener((p, v, pos, id) -> {
+            Recipe clicked = adapter.getItem(pos);
+            if (clicked == null) return;
+
+            if (recipeSelectionMode) {
+                clicked.selected = !clicked.selected;
+
+                if (!hasSelectedRecipes()) {
+                    recipeSelectionMode = false;
+                }
+
+                adapter.update(getFilteredRecipes());
+            } else {
+                showRecipeDetail(clicked);
+            }
+        });
+
+        list.setOnItemLongClickListener((p, v, pos, id) -> {
+            Recipe clicked = adapter.getItem(pos);
+            if (clicked == null) return true;
+
+            recipeSelectionMode = true;
+
+            for (Recipe r : recipes) {
+                r.selected = false;
+            }
+
+            clicked.selected = true;
+
+            showRecipes();
+
+            return true;
+        });
+
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         LinearLayout bottom = new LinearLayout(this);
-        bottom.setGravity(Gravity.END);
+        bottom.setOrientation(LinearLayout.HORIZONTAL);
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
         bottom.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        Button deleteSelected = smallButton("Izbriši izbrano");
+        deleteSelected.setVisibility(recipeSelectionMode ? View.VISIBLE : View.GONE);
+
+        deleteSelected.setOnClickListener(v -> {
+            new AlertDialog.Builder(this)
+                    .setTitle("Izbriši izbrano?")
+                    .setMessage("Ali ste prepričani, da želite izbrisati izbrane recepte?")
+                    .setNegativeButton("Ne", null)
+                    .setPositiveButton("Da", (dialog, which) -> {
+                        ArrayList<Recipe> toRemove = new ArrayList<>();
+                        for (Recipe r : recipes) {
+                            if (r.selected) toRemove.add(r);
+                        }
+
+                        recipes.removeAll(toRemove);
+                        clearRecipeSelection();
+                        saveRecipes();
+                        showRecipes();
+                    })
+                    .show();
+        });
+
+        bottom.addView(deleteSelected, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(48)
+        ));
+
+        TextView flexibleSpacer = new TextView(this);
+        bottom.addView(flexibleSpacer, new LinearLayout.LayoutParams(
+                0,
+                1,
+                1
+        ));
+
         Button add = yellowButton("Dodaj", R.drawable.ic_add_black_24);
         add.setOnClickListener(v -> showAddOrEditRecipe(null));
-        bottom.addView(add, new LinearLayout.LayoutParams(dp(150), dp(48)));
+        bottom.addView(add, new LinearLayout.LayoutParams(dp(130), dp(48)));
+
         root.addView(bottom);
 
         search.addTextChangedListener(new TextWatcher() {
@@ -198,13 +280,39 @@ public class MainActivity extends AppCompatActivity {
 
     private ArrayList<Recipe> getFilteredRecipes() {
         shownRecipes.clear();
-        String q = currentSearchQuery.toLowerCase(Locale.ROOT).trim();
+
+        String q = currentSearchQuery == null ? "" : currentSearchQuery.toLowerCase(Locale.ROOT).trim();
+
         for (Recipe r : recipes) {
-            boolean matchesSearch = r.title.toLowerCase(Locale.ROOT).contains(q) || r.description.toLowerCase(Locale.ROOT).contains(q);
+            String title = r.title == null ? "" : r.title;
+            String description = r.description == null ? "" : r.description;
+
+            boolean matchesSearch =
+                    title.toLowerCase(Locale.ROOT).contains(q) ||
+                            description.toLowerCase(Locale.ROOT).contains(q);
+
             boolean matchesFav = !isFavoritesToggleOn || r.favorite;
-            if (matchesSearch && matchesFav) shownRecipes.add(r);
+
+            if (matchesSearch && matchesFav) {
+                shownRecipes.add(r);
+            }
         }
+
         return new ArrayList<>(shownRecipes);
+    }
+
+    private boolean hasSelectedRecipes() {
+        for (Recipe r : recipes) {
+            if (r.selected) return true;
+        }
+        return false;
+    }
+
+    private void clearRecipeSelection() {
+        for (Recipe r : recipes) {
+            r.selected = false;
+        }
+        recipeSelectionMode = false;
     }
 
     private void showFilterDialog(RecipeAdapter adapter) {
@@ -266,7 +374,10 @@ public class MainActivity extends AppCompatActivity {
                 boolean tagsOk = selectedTags.isEmpty();
                 if (!selectedTags.isEmpty()) {
                     for (String t : selectedTags) {
-                        if (r.tags.contains(t)) { tagsOk = true; break; }
+                        if (r.tags != null && r.tags.contains(t)) {
+                            tagsOk = true;
+                            break;
+                        }
                     }
                 }
                 if (timeOk && calOk && mealOk && tagsOk) res.add(r);
@@ -279,7 +390,20 @@ public class MainActivity extends AppCompatActivity {
 
     private Set<String> getAllTags() {
         Set<String> tags = new HashSet<>();
-        for (Recipe r : recipes) tags.addAll(r.tags);
+
+        for (Recipe r : recipes) {
+            if (r.tags == null) continue;
+
+            for (String tag : r.tags) {
+                if (tag == null) continue;
+
+                String clean = tag.trim();
+                if (!clean.isEmpty() && !clean.equals("null")) {
+                    tags.add(clean);
+                }
+            }
+        }
+
         return tags;
     }
 
@@ -307,10 +431,7 @@ public class MainActivity extends AppCompatActivity {
         root.addView(top);
 
         ImageView iv = new ImageView(this);
-        if (recipe.imageUri != null && !recipe.imageUri.isEmpty()) {
-            try { iv.setImageURI(Uri.parse(recipe.imageUri)); } catch (Exception e) { iv.setBackgroundResource(R.drawable.bg_image_placeholder); }
-        } else iv.setBackgroundResource(R.drawable.bg_image_placeholder);
-        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        loadRecipeImage(iv, recipe.imageUri);
         root.addView(iv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200)));
 
         TextView t = titleView(recipe.title);
@@ -322,15 +443,17 @@ public class MainActivity extends AppCompatActivity {
             mt.setTypeface(Typeface.DEFAULT_BOLD);
             root.addView(mt);
         }
-        
-        if (!recipe.tags.isEmpty()) {
-            TextView tagsView = paragraph("Oznake: " + String.join(", ", recipe.tags));
+
+        String tagsText = joinTags(recipe.tags);
+
+        if (!tagsText.isEmpty()) {
+            TextView tagsView = paragraph("Oznake: " + tagsText);
             tagsView.setTextSize(14);
             tagsView.setTextColor(Color.GRAY);
             root.addView(tagsView);
         }
 
-        root.addView(paragraph(recipe.description));
+        root.addView(paragraph(recipe.description != null ? recipe.description : ""));
 
         LinearLayout stats = new LinearLayout(this);
         stats.setPadding(0, dp(8), 0, dp(8));
@@ -339,9 +462,25 @@ public class MainActivity extends AppCompatActivity {
         root.addView(stats);
 
         root.addView(sectionTitle("Sestavine"));
-        for (Ingredient i : recipe.ingredients) root.addView(paragraph("• " + i.name + ": " + i.amount + " " + i.unit));
+
+        if (recipe.ingredients != null && !recipe.ingredients.isEmpty()) {
+            for (Ingredient i : recipe.ingredients) {
+                if (i == null) continue;
+
+                String name = i.name != null ? i.name : "";
+                String amount = i.amount != null ? i.amount : "";
+                String unit = i.unit != null ? i.unit : "";
+
+                if (!name.trim().isEmpty()) {
+                    root.addView(paragraph("• " + name + ": " + amount + " " + unit));
+                }
+            }
+        } else {
+            root.addView(paragraph("Ni vnesenih sestavin."));
+        }
+
         root.addView(sectionTitle("Priprava"));
-        root.addView(paragraph(recipe.steps));
+        root.addView(paragraph(recipe.steps != null ? recipe.steps : ""));
 
         back.setOnClickListener(v -> showRecipes());
         edit.setOnClickListener(v -> showAddOrEditRecipe(recipe));
@@ -353,6 +492,29 @@ public class MainActivity extends AppCompatActivity {
             saveRecipes();
         });
         contentFrame.addView(sv);
+    }
+
+    private String joinTags(ArrayList<String> tags) {
+        if (tags == null || tags.isEmpty()) {
+            return "";
+        }
+
+        StringBuilder sb = new StringBuilder();
+
+        for (String tag : tags) {
+            if (tag == null) continue;
+
+            String clean = tag.trim();
+            if (clean.isEmpty() || clean.equals("null")) continue;
+
+            if (sb.length() > 0) {
+                sb.append(", ");
+            }
+
+            sb.append(clean);
+        }
+
+        return sb.toString();
     }
 
     private View createStat(int resId, String txt) {
@@ -381,14 +543,8 @@ public class MainActivity extends AppCompatActivity {
         root.addView(titleView(editing == null ? "Dodaj nov recept" : "Uredi recept"));
 
         currentImagePreview = new ImageView(this);
-        currentImagePreview.setBackgroundResource(R.drawable.bg_image_placeholder);
-        if (currentSelectedImageUri != null) {
-            try {
-                currentImagePreview.setImageURI(Uri.parse(currentSelectedImageUri));
-                currentImagePreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            } catch (Exception ignored) {}
-        }
-        currentImagePreview.setOnClickListener(v -> imagePickerLauncher.launch("image/*"));
+        loadRecipeImage(currentImagePreview, currentSelectedImageUri);
+        currentImagePreview.setOnClickListener(v -> imagePickerLauncher.launch(new String[]{"image/*"}));
         root.addView(currentImagePreview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)));
 
         EditText tIn = input("Ime recepta");
@@ -433,7 +589,9 @@ public class MainActivity extends AppCompatActivity {
         root.addView(sectionTitle("Oznake"));
         Set<String> allTags = getAllTags();
         List<String> selectedTags = new ArrayList<>();
-        if (editing != null) selectedTags.addAll(editing.tags);
+        if (editing != null && editing.tags != null) {
+            selectedTags.addAll(editing.tags);
+        }
         
         LinearLayout existingTagsLayout = new LinearLayout(this);
         existingTagsLayout.setOrientation(LinearLayout.VERTICAL);
@@ -460,8 +618,15 @@ public class MainActivity extends AppCompatActivity {
         Button addIng = smallButton("+ Nova sestavina");
         addIng.setOnClickListener(v -> addIngRow(ingContainer, null));
         root.addView(addIng);
-        if (editing != null) for (Ingredient i : editing.ingredients) addIngRow(ingContainer, i);
-        else addIngRow(ingContainer, null);
+        if (editing != null && editing.ingredients != null && !editing.ingredients.isEmpty()) {
+            for (Ingredient i : editing.ingredients) {
+                if (i != null) {
+                    addIngRow(ingContainer, i);
+                }
+            }
+        } else {
+            addIngRow(ingContainer, null);
+        }
 
         root.addView(sectionTitle("Postopek priprave"));
         EditText sIn = multiInput("Vpišite korake...");
@@ -544,7 +709,14 @@ public class MainActivity extends AppCompatActivity {
             if (v == null) {
                 LinearLayout l = new LinearLayout(getContext()); l.setPadding(dp(16), dp(12), dp(16), dp(12));
                 l.setGravity(Gravity.CENTER_VERTICAL);
-                ImageView img = new ImageView(getContext()); l.addView(img, new LinearLayout.LayoutParams(dp(85), dp(85)));
+
+                CheckBox sel = new CheckBox(getContext());
+                sel.setFocusable(false);
+                sel.setFocusableInTouchMode(false);
+                sel.setClickable(false);
+                l.addView(sel, new LinearLayout.LayoutParams(dp(32), dp(48)));
+
+                ImageView img = new ImageView(getContext()); l.addView(img, new LinearLayout.LayoutParams(dp(80), dp(80)));
                 LinearLayout c = new LinearLayout(getContext()); c.setOrientation(LinearLayout.VERTICAL);
                 c.setPadding(dp(12), 0, 0, 0);
                 TextView title = new TextView(getContext()); title.setTextSize(18); title.setTypeface(null, Typeface.BOLD);
@@ -553,27 +725,80 @@ public class MainActivity extends AppCompatActivity {
                 TextView desc = new TextView(getContext()); desc.setTextSize(14); desc.setMaxLines(1);
                 desc.setTextColor(getColorCompat(R.color.shrana_border)); c.addView(desc);
                 l.addView(c, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                
                 ImageView h = new ImageView(getContext()); l.addView(h, new LinearLayout.LayoutParams(dp(22), dp(22)));
+
+                ImageButton del = new ImageButton(getContext());
+                del.setImageResource(R.drawable.ic_close_24);
+                del.setBackgroundResource(0);
+                del.setColorFilter(Color.GRAY);
+                del.setFocusable(false);
+                del.setFocusableInTouchMode(false);
+                l.addView(del, new LinearLayout.LayoutParams(dp(40), dp(40)));
+                
                 v = l;
             }
             Recipe r = getItem(p);
-            ImageView i = (ImageView) ((LinearLayout)v).getChildAt(0);
-            LinearLayout content = (LinearLayout) ((LinearLayout)v).getChildAt(1);
+            CheckBox sel = (CheckBox) ((LinearLayout)v).getChildAt(0);
+            ImageView i = (ImageView) ((LinearLayout)v).getChildAt(1);
+            LinearLayout content = (LinearLayout) ((LinearLayout)v).getChildAt(2);
             TextView title = (TextView) content.getChildAt(0);
             LinearLayout stats = (LinearLayout) content.getChildAt(1);
             TextView d = (TextView) content.getChildAt(2);
-            ImageView heart = (ImageView) ((LinearLayout)v).getChildAt(2);
+            ImageView heart = (ImageView) ((LinearLayout)v).getChildAt(3);
+            ImageButton del = (ImageButton) ((LinearLayout)v).getChildAt(4);
+
+            sel.setOnCheckedChangeListener(null);
+            sel.setChecked(r.selected);
+            sel.setVisibility(recipeSelectionMode ? View.VISIBLE : View.GONE);
+            sel.setClickable(false);
+            sel.setFocusable(false);
+            sel.setFocusableInTouchMode(false);
 
             title.setText(r.title); d.setText(r.description);
             stats.removeAllViews(); stats.addView(createStat(R.drawable.ic_timer_24, r.totalTime() + "m"));
             stats.addView(createStat(0, "🔥 " + r.calories));
-            if (r.imageUri != null && !r.imageUri.isEmpty()) {
-                try { i.setImageURI(Uri.parse(r.imageUri)); } catch (Exception e) { i.setImageResource(R.drawable.bg_image_placeholder); }
-            } else i.setImageResource(R.drawable.bg_image_placeholder);
-            i.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            loadRecipeImage(i, r.imageUri);
+
             heart.setImageResource(r.favorite ? R.drawable.ic_favorite_24 : 0);
-            if (r.favorite) heart.setColorFilter(getColorCompat(R.color.shrana_heart));
+
+            if (r.favorite) {
+                heart.setColorFilter(getColorCompat(R.color.shrana_heart));
+            } else {
+                heart.clearColorFilter();
+            }
+            
+            del.setOnClickListener(view -> {
+                new AlertDialog.Builder(getContext())
+                    .setTitle("Izbriši recept")
+                    .setMessage("Ali želite izbrisati '" + r.title + "'?")
+                    .setNegativeButton("Prekliči", null)
+                    .setPositiveButton("Izbriši", (dialog, which) -> {
+                        recipes.remove(r);
+                        saveRecipes();
+                        update(getFilteredRecipes());
+                    }).show();
+            });
+
             return v;
+        }
+    }
+
+    private void loadRecipeImage(ImageView imageView, String imageUri) {
+        if (imageUri == null || imageUri.trim().isEmpty() || imageUri.equals("null")) {
+            imageView.setImageResource(R.drawable.bg_image_placeholder);
+            return;
+        }
+
+        try {
+            Uri uri = Uri.parse(imageUri);
+
+            getContentResolver().openInputStream(uri).close();
+
+            imageView.setImageURI(uri);
+            imageView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        } catch (Exception e) {
+            imageView.setImageResource(R.drawable.bg_image_placeholder);
         }
     }
 
@@ -693,6 +918,7 @@ public class MainActivity extends AppCompatActivity {
     private static class Recipe {
         String id = UUID.randomUUID().toString(), title = "", description = "", steps = "", imageUri, mealType, comment = "";
         int prepTime = 0, cookTime = 0, calories = 0; boolean favorite = false;
+        boolean selected = false; // Transcient selection state
         ArrayList<Ingredient> ingredients = new ArrayList<>();
         ArrayList<String> tags = new ArrayList<>();
         int totalTime() { return prepTime + cookTime; }
@@ -706,19 +932,80 @@ public class MainActivity extends AppCompatActivity {
             } catch (Exception ignored) {} return o;
         }
         static Recipe fromJson(JSONObject o) {
-            Recipe r = new Recipe(); r.id = o.optString("id"); r.title = o.optString("title"); r.description = o.optString("description");
-            r.prepTime = o.optInt("prepTime"); r.cookTime = o.optInt("cookTime"); r.calories = o.optInt("calories"); 
-            r.steps = o.optString("steps"); r.comment = o.optString("comment", "");
-            r.favorite = o.optBoolean("favorite"); r.imageUri = o.optString("imageUri", null); r.mealType = o.optString("mealType", null);
-            JSONArray ia = o.optJSONArray("ingredients"); if (ia != null) for (int i=0; i<ia.length(); i++) r.ingredients.add(Ingredient.fromJson(ia.optJSONObject(i)));
-            JSONArray ta = o.optJSONArray("tags"); if (ta != null) for (int i=0; i<ta.length(); i++) r.tags.add(ta.optString(i));
+            Recipe r = new Recipe();
+
+            if (o == null) {
+                return r;
+            }
+
+            r.id = o.optString("id", UUID.randomUUID().toString());
+            if (r.id == null || r.id.trim().isEmpty() || r.id.equals("null")) {
+                r.id = UUID.randomUUID().toString();
+            }
+
+            r.title = o.optString("title", "");
+            r.description = o.optString("description", "");
+            r.prepTime = o.optInt("prepTime", 0);
+            r.cookTime = o.optInt("cookTime", 0);
+            r.calories = o.optInt("calories", 0);
+            r.steps = o.optString("steps", "");
+            r.comment = o.optString("comment", "");
+            r.favorite = o.optBoolean("favorite", false);
+
+            String img = o.optString("imageUri", "");
+            if (img == null || img.trim().isEmpty() || img.equals("null")) {
+                r.imageUri = null;
+            } else {
+                r.imageUri = img;
+            }
+
+            String meal = o.optString("mealType", "");
+            if (meal == null || meal.trim().isEmpty() || meal.equals("null")) {
+                r.mealType = null;
+            } else {
+                r.mealType = meal;
+            }
+
+            JSONArray ia = o.optJSONArray("ingredients");
+            if (ia != null) {
+                for (int i = 0; i < ia.length(); i++) {
+                    JSONObject ingredientObject = ia.optJSONObject(i);
+
+                    if (ingredientObject != null) {
+                        r.ingredients.add(Ingredient.fromJson(ingredientObject));
+                    }
+                }
+            }
+
+            JSONArray ta = o.optJSONArray("tags");
+            if (ta != null) {
+                for (int i = 0; i < ta.length(); i++) {
+                    String tag = ta.optString(i, "").trim();
+
+                    if (!tag.isEmpty() && !tag.equals("null")) {
+                        r.tags.add(tag);
+                    }
+                }
+            }
+
             return r;
         }
     }
     private static class Ingredient {
         String name, amount, unit; Ingredient(String n, String a, String u) { name = n; amount = a; unit = u; }
         JSONObject toJson() { JSONObject o = new JSONObject(); try { o.put("name", name); o.put("amount", amount); o.put("unit", unit); } catch (Exception ignored) {} return o; }
-        static Ingredient fromJson(JSONObject o) { return new Ingredient(o.optString("name"), o.optString("amount"), o.optString("unit")); }
+
+        static Ingredient fromJson(JSONObject o) {
+            if (o == null) {
+                return new Ingredient("", "", "");
+            }
+
+            return new Ingredient(
+                    o.optString("name", ""),
+                    o.optString("amount", ""),
+                    o.optString("unit", "")
+            );
+        }
     }
     private static class ShoppingItem { String name; boolean checked; ShoppingItem(String n, boolean c) { name = n; checked = c; } }
 }
