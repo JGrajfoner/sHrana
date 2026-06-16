@@ -12,7 +12,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextWatcher;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -557,7 +560,7 @@ public class MainActivity extends AppCompatActivity {
 
         LinearLayout stats = new LinearLayout(this);
         stats.setPadding(0, dp(8), 0, dp(8));
-        stats.addView(createStat(R.drawable.ic_timer_24, recipe.totalTime() + " min"));
+        stats.addView(createStat(R.drawable.ic_timer_24, formatRecipeDurationStyled(recipe.totalTime())));
         stats.addView(createStat(0, "🔥 " + recipe.calories + " kcal"));
         root.addView(stats);
 
@@ -617,7 +620,7 @@ public class MainActivity extends AppCompatActivity {
         return sb.toString();
     }
 
-    private View createStat(int resId, String txt) {
+    private View createStat(int resId, CharSequence txt) {
         LinearLayout l = new LinearLayout(this);
         l.setGravity(Gravity.CENTER_VERTICAL);
         l.setPadding(0, 0, dp(16), 0);
@@ -892,7 +895,7 @@ public class MainActivity extends AppCompatActivity {
             sel.setFocusableInTouchMode(false);
 
             title.setText(r.title); d.setText(r.description);
-            stats.removeAllViews(); stats.addView(createStat(R.drawable.ic_timer_24, r.totalTime() + "m"));
+            stats.removeAllViews(); stats.addView(createStat(R.drawable.ic_timer_24, formatRecipeDurationStyled(r.totalTime())));
             stats.addView(createStat(0, "🔥 " + r.calories));
             loadRecipeImage(i, r.imageUri);
 
@@ -1328,7 +1331,7 @@ public class MainActivity extends AppCompatActivity {
     }
     private TextView titleView(String s) { TextView t = new TextView(this); t.setText(s); t.setTextSize(28); t.setTypeface(null, Typeface.BOLD); t.setTextColor(getColorCompat(R.color.shrana_text)); return t; }
     private TextView sectionTitle(String s) { TextView t = new TextView(this); t.setText(s); t.setTextSize(20); t.setTypeface(null, Typeface.BOLD); t.setPadding(0, dp(18), 0, dp(6)); t.setTextColor(getColorCompat(R.color.shrana_text)); return t; }
-    private TextView paragraph(String s) { TextView t = new TextView(this); t.setText(s); t.setTextSize(16); t.setTextColor(getColorCompat(R.color.shrana_text)); return t; }
+    private TextView paragraph(CharSequence s) { TextView t = new TextView(this); t.setText(s); t.setTextSize(16); t.setTextColor(getColorCompat(R.color.shrana_text)); return t; }
     private EditText input(String h) { EditText e = new EditText(this); e.setHint(h); e.setBackgroundResource(R.drawable.bg_input); e.setPadding(dp(12), 0, dp(12), 0); e.setTextColor(getColorCompat(R.color.shrana_text)); e.setHintTextColor(getColorCompat(R.color.shrana_border)); e.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))); return e; }
     private EditText multiInput(String h) { EditText e = input(h); e.setSingleLine(false); e.setMinLines(3); e.setGravity(Gravity.TOP); e.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(110))); return e; }
     private Button yellowButton(String s, int icon) { Button b = new Button(this); b.setText(s); b.setBackgroundResource(R.drawable.bg_button_yellow); b.setAllCaps(false); if (icon != 0) b.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0); b.setCompoundDrawablePadding(dp(6)); return b; }
@@ -1343,6 +1346,32 @@ public class MainActivity extends AppCompatActivity {
         int hours = safeMinutes / 60;
         int minutes = safeMinutes % 60;
         return String.format(Locale.ROOT, "%02d:%02d", hours, minutes);
+    }
+    private CharSequence formatRecipeDurationStyled(int totalMinutes) {
+        int safeMinutes = Math.max(0, totalMinutes);
+        int hours = safeMinutes / 60;
+        int minutes = safeMinutes % 60;
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+
+        if (hours > 0) {
+            appendBoldNumber(sb, hours);
+            sb.append(" h");
+        }
+
+        if (minutes > 0 || hours == 0) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            appendBoldNumber(sb, minutes);
+            sb.append(" min");
+        }
+
+        return sb;
+    }
+    private void appendBoldNumber(SpannableStringBuilder sb, int value) {
+        int start = sb.length();
+        sb.append(String.valueOf(value));
+        sb.setSpan(new StyleSpan(Typeface.BOLD), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
     private String formatTimerTime(long ms) { long s = ms / 1000; long h = s / 3600; long m = (s % 3600) / 60; long sec = s % 60; return String.format(Locale.ROOT, "%02d:%02d:%02d", h, m, sec); }
 
