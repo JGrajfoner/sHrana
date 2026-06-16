@@ -33,12 +33,14 @@ import android.widget.Toast;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -76,6 +78,19 @@ public class MainActivity extends AppCompatActivity {
     private boolean isFavoritesToggleOn = false;
     private String currentSearchQuery = "";
     private boolean recipeSelectionMode = false;
+    private enum Screen {
+        RECIPES,
+        RECIPE_DETAIL,
+        ADD_RECIPE,
+        EDIT_RECIPE,
+        SHOPPING,
+        TIMERS,
+        ASSISTANT,
+        CALENDAR
+    }
+
+    private Screen currentScreen = Screen.RECIPES;
+    private Recipe currentRecipeForBack = null;
     private ActivityResultLauncher<String[]> imagePickerLauncher;
     private ImageView currentImagePreview;
     private String currentSelectedImageUri;
@@ -134,6 +149,13 @@ public class MainActivity extends AppCompatActivity {
         tabTimers.setOnClickListener(v -> showTimers());
         tabAssistant.setOnClickListener(v -> showAssistant());
 
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleAppBack();
+            }
+        });
+
         showRecipes();
     }
 
@@ -143,7 +165,44 @@ public class MainActivity extends AppCompatActivity {
         if (currentTimer != null) currentTimer.cancel();
     }
 
+    private void handleAppBack() {
+        if (recipeSelectionMode) {
+            clearRecipeSelection();
+            showRecipes();
+            return;
+        }
+
+        if (currentScreen == Screen.ADD_RECIPE) {
+            showRecipes();
+            return;
+        }
+
+        if (currentScreen == Screen.EDIT_RECIPE) {
+            if (currentRecipeForBack != null && recipes.contains(currentRecipeForBack)) {
+                showRecipeDetail(currentRecipeForBack);
+            } else {
+                showRecipes();
+            }
+            return;
+        }
+
+        if (currentScreen == Screen.RECIPE_DETAIL) {
+            showRecipes();
+            return;
+        }
+
+        if (currentScreen != Screen.RECIPES) {
+            showRecipes();
+            return;
+        }
+
+        finish();
+    }
+
     private void showRecipes() {
+        currentScreen = Screen.RECIPES;
+        currentRecipeForBack = null;
+
         markTab(tabRecipes);
         contentFrame.removeAllViews();
         LinearLayout root = createScreenRoot("Recepti");
@@ -408,6 +467,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showRecipeDetail(Recipe recipe) {
+        currentScreen = Screen.RECIPE_DETAIL;
+        currentRecipeForBack = recipe;
+
         markTab(tabRecipes);
         contentFrame.removeAllViews();
         ScrollView sv = new ScrollView(this);
@@ -531,6 +593,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showAddOrEditRecipe(@Nullable Recipe editing) {
+        if (editing == null) {
+            currentScreen = Screen.ADD_RECIPE;
+            currentRecipeForBack = null;
+        } else {
+            currentScreen = Screen.EDIT_RECIPE;
+            currentRecipeForBack = editing;
+        }
+
         markTab(tabRecipes);
         contentFrame.removeAllViews();
         currentSelectedImageUri = editing != null ? editing.imageUri : null;
@@ -803,6 +873,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showShoppingList() {
+        currentScreen = Screen.SHOPPING;
+        currentRecipeForBack = null;
+
         markTab(tabShopping); contentFrame.removeAllViews();
         LinearLayout root = createScreenRoot("Nakupovalni seznam");
         CheckBox all = new CheckBox(this); all.setText("Izberi vse"); all.setTextColor(getColorCompat(R.color.shrana_text)); all.setPadding(dp(16), 0, 0, 0);
@@ -830,6 +903,9 @@ public class MainActivity extends AppCompatActivity {
         }).show();
     }
     private void showTimers() {
+        currentScreen = Screen.TIMERS;
+        currentRecipeForBack = null;
+
         markTab(tabTimers); contentFrame.removeAllViews();
         LinearLayout root = createScreenRoot("Časovniki");
         TextView tt = titleView("00:00"); tt.setTextSize(50); tt.setGravity(Gravity.CENTER); root.addView(tt);
@@ -846,6 +922,9 @@ public class MainActivity extends AppCompatActivity {
         root.addView(s); contentFrame.addView(root);
     }
     private void showAssistant() {
+        currentScreen = Screen.ASSISTANT;
+        currentRecipeForBack = null;
+
         markTab(tabAssistant); contentFrame.removeAllViews();
         LinearLayout root = createScreenRoot("Pomočnik");
         TextView conv = paragraph("Vprašaj me karkoli o kuhanju!"); root.addView(conv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -854,6 +933,9 @@ public class MainActivity extends AppCompatActivity {
         root.addView(q); root.addView(send); contentFrame.addView(root);
     }
     private void showCalendar() {
+        currentScreen = Screen.CALENDAR;
+        currentRecipeForBack = null;
+
         markTab(tabCalendar); contentFrame.removeAllViews();
         LinearLayout root = createScreenRoot("Koledar");
         Calendar cal = Calendar.getInstance(); SimpleDateFormat f = new SimpleDateFormat("dd. MMM", new Locale("sl"));
