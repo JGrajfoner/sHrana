@@ -30,6 +30,7 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.AdapterView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -113,6 +114,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean isFavoritesToggleOn = false;
     private String currentSearchQuery = "";
     private boolean recipeSelectionMode = false;
+    private boolean recipeFormDirty = false;
     private enum Screen {
         RECIPES,
         RECIPE_DETAIL,
@@ -168,6 +170,7 @@ public class MainActivity extends AppCompatActivity {
                     getContentResolver().takePersistableUriPermission(uri, takeFlags);
 
                     currentSelectedImageUri = uri.toString();
+                    markRecipeFormDirty();
 
                     if (currentImagePreview != null) {
                         currentImagePreview.setImageURI(uri);
@@ -220,16 +223,18 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (currentScreen == Screen.ADD_RECIPE) {
-            showRecipes();
+            confirmDiscardRecipeChanges(() -> showRecipes());
             return;
         }
 
         if (currentScreen == Screen.EDIT_RECIPE) {
-            if (currentRecipeForBack != null && recipes.contains(currentRecipeForBack)) {
-                showRecipeDetail(currentRecipeForBack);
-            } else {
-                showRecipes();
-            }
+            confirmDiscardRecipeChanges(() -> {
+                if (currentRecipeForBack != null && recipes.contains(currentRecipeForBack)) {
+                    showRecipeDetail(currentRecipeForBack);
+                } else {
+                    showRecipes();
+                }
+            });
             return;
         }
 
@@ -405,6 +410,63 @@ public class MainActivity extends AppCompatActivity {
         }
 
         return new ArrayList<>(shownRecipes);
+    }
+
+    private void markRecipeFormDirty() {
+        if (currentScreen == Screen.ADD_RECIPE || currentScreen == Screen.EDIT_RECIPE) {
+            recipeFormDirty = true;
+        }
+    }
+
+    private void confirmDiscardRecipeChanges(Runnable continueAction) {
+        if (!recipeFormDirty) {
+            continueAction.run();
+            return;
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("Zavrzi spremembe?")
+                .setMessage("Vneseni podatki ne bodo shranjeni. Ali želite nadaljevati?")
+                .setNegativeButton("Ostani", null)
+                .setPositiveButton("Zavrzi", (dialog, which) -> {
+                    recipeFormDirty = false;
+                    continueAction.run();
+                })
+                .show();
+    }
+
+    private void addDirtyWatcher(EditText editText) {
+        editText.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                markRecipeFormDirty();
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {}
+        });
+    }
+
+    private void addDirtySpinnerWatcher(Spinner spinner) {
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            private boolean firstCall = true;
+
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (firstCall) {
+                    firstCall = false;
+                    return;
+                }
+
+                markRecipeFormDirty();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {}
+        });
     }
 
     private boolean hasSelectedRecipes() {
@@ -703,6 +765,8 @@ public class MainActivity extends AppCompatActivity {
             currentRecipeForBack = editing;
         }
 
+        recipeFormDirty = false;
+
         markTab(tabRecipes);
         contentFrame.removeAllViews();
         currentSelectedImageUri = editing != null ? editing.imageUri : null;
@@ -738,6 +802,7 @@ public class MainActivity extends AppCompatActivity {
                     (view, hourOfDay, minute) -> {
                         selectedPrepMinutes[0] = (hourOfDay * 60) + minute;
                         prepTimeValue.setText("Priprava: " + formatMinutesAsHoursAndMinutes(selectedPrepMinutes[0]));
+                        markRecipeFormDirty();
                     },
                     initialHour,
                     initialMinute,
@@ -761,6 +826,7 @@ public class MainActivity extends AppCompatActivity {
                     (view, hourOfDay, minute) -> {
                         selectedCookMinutes[0] = (hourOfDay * 60) + minute;
                         cookTimeValue.setText("Kuhanje: " + formatMinutesAsHoursAndMinutes(selectedCookMinutes[0]));
+                        markRecipeFormDirty();
                     },
                     initialHour,
                     initialMinute,
@@ -801,8 +867,13 @@ public class MainActivity extends AppCompatActivity {
             cb.setTextColor(getColorCompat(R.color.shrana_text));
             cb.setChecked(selectedTags.contains(tag));
             cb.setOnCheckedChangeListener((bv, isChecked) -> {
-                if (isChecked) { if (!selectedTags.contains(tag)) selectedTags.add(tag); }
-                else selectedTags.remove(tag);
+                if (isChecked) {
+                    if (!selectedTags.contains(tag)) selectedTags.add(tag);
+                } else {
+                    selectedTags.remove(tag);
+                }
+
+                markRecipeFormDirty();
             });
             existingTagsLayout.addView(cb);
         }
@@ -823,7 +894,9 @@ public class MainActivity extends AppCompatActivity {
             if (!clean.isEmpty() && !selectedTags.contains(clean)) {
                 selectedTags.add(clean);
                 existingTagsLayout.addView(createTagChip(clean));
+                markRecipeFormDirty();
             }
+
             newTagIn.setText("");
             return true;
         });
@@ -834,7 +907,10 @@ public class MainActivity extends AppCompatActivity {
         ingContainer.setOrientation(LinearLayout.VERTICAL);
         root.addView(ingContainer);
         Button addIng = smallButton("+ Nova sestavina");
-        addIng.setOnClickListener(v -> addIngRow(ingContainer, null));
+        addIng.setOnClickListener(v -> {
+            addIngRow(ingContainer, null);
+            markRecipeFormDirty();
+        });
         root.addView(addIng);
         if (editing != null && editing.ingredients != null && !editing.ingredients.isEmpty()) {
             for (Ingredient i : editing.ingredients) {
@@ -851,6 +927,14 @@ public class MainActivity extends AppCompatActivity {
         if (editing != null) sIn.setText(editing.steps);
         root.addView(sIn);
 
+        // Watcherji za zaznavanje sprememb v obrazcu
+        addDirtyWatcher(tIn);
+        addDirtyWatcher(cal);
+        addDirtyWatcher(dIn);
+        addDirtyWatcher(newTagIn);
+        addDirtyWatcher(sIn);
+        addDirtySpinnerWatcher(mSpin);
+
         LinearLayout btns = new LinearLayout(this);
         Button cancel = smallButton("Prekliči");
         Button save = yellowButton("Shrani", R.drawable.save_24px);
@@ -858,7 +942,14 @@ public class MainActivity extends AppCompatActivity {
         btns.addView(save, new LinearLayout.LayoutParams(0, dp(50), 1));
         root.addView(btns);
 
-        cancel.setOnClickListener(v -> confirmCancel());
+        cancel.setOnClickListener(v -> {
+            if (editing == null) {
+                confirmDiscardRecipeChanges(() -> showRecipes());
+            } else {
+                confirmDiscardRecipeChanges(() -> showRecipeDetail(editing));
+            }
+        });
+
         save.setOnClickListener(v -> {
             String title = tIn.getText().toString().trim();
             if (title.isEmpty()) { tIn.setError("Vpiši ime"); return; }
@@ -884,25 +975,45 @@ public class MainActivity extends AppCompatActivity {
                 if (!n.isEmpty()) r.ingredients.add(new Ingredient(n, a, u));
             }
             if (editing == null) recipes.add(r);
-            saveRecipes(); showRecipes();
+            recipeFormDirty = false;
+            saveRecipes();
+            showRecipes();
         });
         contentFrame.addView(sv);
     }
 
     private void addIngRow(LinearLayout c, @Nullable Ingredient ing) {
         LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL);
+
         EditText n = input("Ime"); if (ing != null) n.setText(ing.name);
         EditText a = input("Kol."); a.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+
         if (ing != null) a.setText(ing.amount);
+
         Spinner u = new Spinner(this);
-        String[] units = {"g", "kg", "ml", "l", "tbst", "tsp", "kos"};
+
+        String[] units = {"g", "kg", "ml", "l", "tbst", "tsp", "kos", "strok"};
         u.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, units));
-        if (ing != null) for (int i=0; i<units.length; i++) if (units[i].equals(ing.unit)) u.setSelection(i);
+
+        if (ing != null) {
+            for (int i = 0; i < units.length; i++) {
+                if (units[i].equals(ing.unit)) u.setSelection(i);
+            }
+        }
+
+        addDirtyWatcher(n);
+        addDirtyWatcher(a);
+        addDirtySpinnerWatcher(u);
+
         r.addView(n, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f));
         r.addView(a, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         r.addView(u, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
+
         ImageButton d = new ImageButton(this); d.setImageResource(R.drawable.ic_close_24); d.setBackgroundResource(0);
-        d.setOnClickListener(v -> c.removeView(r));
+        d.setOnClickListener(v -> {
+            c.removeView(r);
+            markRecipeFormDirty();
+        });
         r.addView(d, new LinearLayout.LayoutParams(dp(40), dp(40)));
         c.addView(r);
     }
