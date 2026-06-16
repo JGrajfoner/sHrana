@@ -19,6 +19,7 @@ import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -254,6 +255,7 @@ public class MainActivity extends AppCompatActivity {
     private void showRecipes() {
         currentScreen = Screen.RECIPES;
         currentRecipeForBack = null;
+        setKeepScreenOn(false);
 
         markTab(tabRecipes);
         contentFrame.removeAllViews();
@@ -578,6 +580,7 @@ public class MainActivity extends AppCompatActivity {
     private void showRecipeDetail(Recipe recipe) {
         currentScreen = Screen.RECIPE_DETAIL;
         currentRecipeForBack = recipe;
+        setKeepScreenOn(true);
 
         markTab(tabRecipes);
         contentFrame.removeAllViews();
@@ -757,6 +760,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showAddOrEditRecipe(@Nullable Recipe editing) {
+        setKeepScreenOn(false);
+
         if (editing == null) {
             currentScreen = Screen.ADD_RECIPE;
             currentRecipeForBack = null;
@@ -1156,9 +1161,18 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void setKeepScreenOn(boolean keepScreenOn) {
+        if (keepScreenOn) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
     private void showShoppingList() {
         currentScreen = Screen.SHOPPING;
         currentRecipeForBack = null;
+        setKeepScreenOn(false);
 
         markTab(tabShopping); contentFrame.removeAllViews();
         LinearLayout root = createScreenRoot("Nakupovalni seznam");
@@ -1189,6 +1203,7 @@ public class MainActivity extends AppCompatActivity {
     private void showTimers() {
         currentScreen = Screen.TIMERS;
         currentRecipeForBack = null;
+        setKeepScreenOn(true);
 
         markTab(tabTimers);
         contentFrame.removeAllViews();
@@ -1515,6 +1530,7 @@ public class MainActivity extends AppCompatActivity {
     private void showAssistant() {
         currentScreen = Screen.ASSISTANT;
         currentRecipeForBack = null;
+        setKeepScreenOn(true);
 
         markTab(tabAssistant); contentFrame.removeAllViews();
         LinearLayout root = createScreenRoot("Pomočnik");
@@ -1526,6 +1542,7 @@ public class MainActivity extends AppCompatActivity {
     private void showCalendar() {
         currentScreen = Screen.CALENDAR;
         currentRecipeForBack = null;
+        setKeepScreenOn(false);
 
         markTab(tabCalendar); contentFrame.removeAllViews();
         LinearLayout root = createScreenRoot("Koledar");
