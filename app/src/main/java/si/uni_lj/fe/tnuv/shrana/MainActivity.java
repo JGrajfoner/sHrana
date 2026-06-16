@@ -72,7 +72,9 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_KOLEDAR = "koledar";
     private static final String KEY_TIMERS = "casovniki";
 
+    private static final int COLOR_RECIPE_BROWN = 0xFF8D6E63;
     private static final int COLOR_FIRE_ICON = 0xFFE65100;
+    private static final int COLOR_TIMER_ICON = 0xFFFBC02D;
     private static final int COLOR_TIMER_DELETE = 0xFFE53935;
     private static final int COLOR_TIMER_RESUME = 0xFF2E7D32;
 
@@ -545,28 +547,43 @@ public class MainActivity extends AppCompatActivity {
         t.setPadding(0, dp(18), 0, dp(4));
         root.addView(t);
         
-        if (recipe.mealType != null) {
-            TextView mt = paragraph(recipe.mealType.toUpperCase());
-            mt.setTypeface(Typeface.DEFAULT_BOLD);
-            root.addView(mt);
-        }
-
-        String tagsText = joinTags(recipe.tags);
-
-        if (!tagsText.isEmpty()) {
-            TextView tagsView = paragraph("Oznake: " + tagsText);
-            tagsView.setTextSize(14);
-            tagsView.setTextColor(Color.GRAY);
-            root.addView(tagsView);
-        }
-
         root.addView(paragraph(recipe.description != null ? recipe.description : ""));
 
         LinearLayout stats = new LinearLayout(this);
         stats.setPadding(0, dp(8), 0, dp(8));
-        stats.addView(createStat(R.drawable.ic_timer_24, formatRecipeDurationStyled(recipe.totalTime())));
+        stats.addView(createStat(R.drawable.ic_timer_24, formatRecipeDurationStyled(recipe.totalTime()), COLOR_TIMER_ICON));
         stats.addView(createStat(R.drawable.local_fire_department_24px, formatCaloriesStat(recipe.calories), COLOR_FIRE_ICON));
+        if (recipe.mealType != null) {
+            String mealType = recipe.mealType.trim();
+            if (!mealType.isEmpty() && !mealType.equals("null")) {
+                int mealIcon = R.drawable.bakery_dining_24px;
+                if (mealType.equalsIgnoreCase("Kosilo")) {
+                    mealIcon = R.drawable.lunch_dining_24px;
+                } else if (mealType.equalsIgnoreCase("Večerja")) {
+                    mealIcon = R.drawable.dinner_dining_24px;
+                }
+                stats.addView(createStat(mealIcon, boldLowercaseText(mealType), COLOR_RECIPE_BROWN));
+            }
+        }
         root.addView(stats);
+
+        if (recipe.tags != null && !recipe.tags.isEmpty()) {
+            FlowLayout tagsContainer = new FlowLayout(this);
+            tagsContainer.setPadding(0, dp(4), 0, dp(8));
+
+            for (String tag : recipe.tags) {
+                if (tag == null) continue;
+
+                String clean = tag.trim();
+                if (clean.isEmpty() || clean.equals("null")) continue;
+
+                tagsContainer.addView(createTagChip(clean));
+            }
+
+            if (tagsContainer.getChildCount() > 0) {
+                root.addView(tagsContainer);
+            }
+        }
 
         root.addView(sectionTitle("Sestavine"));
 
@@ -640,6 +657,41 @@ public class MainActivity extends AppCompatActivity {
         TextView t = paragraph(txt); t.setPadding(dp(4), 0, 0, 0);
         l.addView(t);
         return l;
+    }
+
+    private CharSequence boldLowercaseText(String text) {
+        String clean = text == null ? "" : text.trim().toLowerCase(Locale.ROOT);
+        SpannableStringBuilder sb = new SpannableStringBuilder(clean);
+        if (sb.length() > 0) {
+            sb.setSpan(new StyleSpan(Typeface.BOLD), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return sb;
+    }
+
+    private View createTagChip(String tag) {
+        LinearLayout chip = new LinearLayout(this);
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setBackgroundResource(R.drawable.bg_button_light);
+        chip.setPadding(dp(10), dp(7), dp(12), dp(7));
+
+        ViewGroup.MarginLayoutParams chipParams = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipParams.setMargins(0, 0, dp(8), dp(8));
+        chip.setLayoutParams(chipParams);
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.tag_24px);
+        icon.setColorFilter(COLOR_RECIPE_BROWN);
+        chip.addView(icon, new LinearLayout.LayoutParams(dp(16), dp(16)));
+
+        TextView text = new TextView(this);
+        text.setText(tag);
+        text.setTypeface(null, Typeface.BOLD);
+        text.setTextColor(getColorCompat(R.color.shrana_text));
+        text.setPadding(dp(6), 0, 0, 0);
+        chip.addView(text);
+
+        return chip;
     }
 
     private void showAddOrEditRecipe(@Nullable Recipe editing) {
@@ -756,7 +808,25 @@ public class MainActivity extends AppCompatActivity {
         }
         root.addView(existingTagsLayout);
 
-        EditText newTagIn = input("Dodaj nove oznake (loči z vejico)");
+        EditText newTagIn = input("Dodaj oznako in pritisni Enter");
+        newTagIn.setSingleLine(true);
+        newTagIn.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        newTagIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        newTagIn.setOnEditorActionListener((v, actionId, event) -> {
+            boolean isEnter = event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER && event.getAction() == android.view.KeyEvent.ACTION_DOWN;
+            boolean isDone = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE;
+            if (!isEnter && !isDone) {
+                return false;
+            }
+
+            String clean = newTagIn.getText().toString().trim();
+            if (!clean.isEmpty() && !selectedTags.contains(clean)) {
+                selectedTags.add(clean);
+                existingTagsLayout.addView(createTagChip(clean));
+            }
+            newTagIn.setText("");
+            return true;
+        });
         root.addView(newTagIn);
 
         root.addView(sectionTitle("Sestavine"));
@@ -804,14 +874,6 @@ public class MainActivity extends AppCompatActivity {
             
             r.tags.clear();
             r.tags.addAll(selectedTags);
-            String newTagsTxt = newTagIn.getText().toString().trim();
-            if (!newTagsTxt.isEmpty()) {
-                String[] parts = newTagsTxt.split(",");
-                for (String p : parts) {
-                    String clean = p.trim();
-                    if (!clean.isEmpty() && !r.tags.contains(clean)) r.tags.add(clean);
-                }
-            }
 
             r.ingredients.clear();
             for (int i=0; i<ingContainer.getChildCount(); i++) {
@@ -869,6 +931,10 @@ public class MainActivity extends AppCompatActivity {
                 c.setPadding(dp(12), 0, 0, 0);
                 TextView title = new TextView(getContext()); title.setTextSize(18); title.setTypeface(null, Typeface.BOLD);
                 title.setTextColor(getColorCompat(R.color.shrana_text)); c.addView(title);
+                LinearLayout meal = new LinearLayout(getContext()); meal.setOrientation(LinearLayout.HORIZONTAL); meal.setGravity(Gravity.CENTER_VERTICAL);
+                meal.setPadding(0, dp(4), 0, 0);
+                meal.setVisibility(View.GONE);
+                c.addView(meal);
                 LinearLayout st = new LinearLayout(getContext()); c.addView(st);
                 TextView desc = new TextView(getContext()); desc.setTextSize(14); desc.setMaxLines(1);
                 desc.setTextColor(getColorCompat(R.color.shrana_border)); c.addView(desc);
@@ -891,8 +957,9 @@ public class MainActivity extends AppCompatActivity {
             ImageView i = (ImageView) ((LinearLayout)v).getChildAt(1);
             LinearLayout content = (LinearLayout) ((LinearLayout)v).getChildAt(2);
             TextView title = (TextView) content.getChildAt(0);
-            LinearLayout stats = (LinearLayout) content.getChildAt(1);
-            TextView d = (TextView) content.getChildAt(2);
+            LinearLayout meal = (LinearLayout) content.getChildAt(1);
+            LinearLayout stats = (LinearLayout) content.getChildAt(2);
+            TextView d = (TextView) content.getChildAt(3);
             ImageView heart = (ImageView) ((LinearLayout)v).getChildAt(3);
             ImageButton del = (ImageButton) ((LinearLayout)v).getChildAt(4);
 
@@ -904,7 +971,35 @@ public class MainActivity extends AppCompatActivity {
             sel.setFocusableInTouchMode(false);
 
             title.setText(r.title); d.setText(r.description);
-            stats.removeAllViews(); stats.addView(createStat(R.drawable.ic_timer_24, formatRecipeDurationStyled(r.totalTime())));
+
+            meal.removeAllViews();
+            String mealType = r.mealType == null ? "" : r.mealType.trim();
+            if (!mealType.isEmpty() && !mealType.equals("null")) {
+                int mealIcon = R.drawable.bakery_dining_24px;
+                String mealLabel = mealType;
+                if (mealType.equalsIgnoreCase("Kosilo")) {
+                    mealIcon = R.drawable.lunch_dining_24px;
+                } else if (mealType.equalsIgnoreCase("Večerja")) {
+                    mealIcon = R.drawable.dinner_dining_24px;
+                }
+
+                ImageView mealIv = new ImageView(getContext());
+                mealIv.setImageResource(mealIcon);
+                mealIv.setColorFilter(COLOR_RECIPE_BROWN);
+                meal.addView(mealIv, new LinearLayout.LayoutParams(dp(16), dp(16)));
+
+                TextView mealTv = new TextView(getContext());
+                mealTv.setText(mealLabel);
+                mealTv.setTextSize(13);
+                mealTv.setTextColor(getColorCompat(R.color.shrana_text));
+                mealTv.setPadding(dp(4), 0, 0, 0);
+                meal.addView(mealTv);
+                meal.setVisibility(View.VISIBLE);
+            } else {
+                meal.setVisibility(View.GONE);
+            }
+
+            stats.removeAllViews(); stats.addView(createStat(R.drawable.ic_timer_24, formatRecipeDurationStyled(r.totalTime()), COLOR_TIMER_ICON));
             stats.addView(createStat(R.drawable.local_fire_department_24px, formatCaloriesStat(r.calories), COLOR_FIRE_ICON));
             loadRecipeImage(i, r.imageUri);
 
@@ -1584,4 +1679,112 @@ public class MainActivity extends AppCompatActivity {
         }
     }
     private static class ShoppingItem { String name; boolean checked; ShoppingItem(String n, boolean c) { name = n; checked = c; } }
+
+    private static class FlowLayout extends ViewGroup {
+        FlowLayout(Context context) {
+            super(context);
+        }
+
+        FlowLayout(Context context, android.util.AttributeSet attrs) {
+            super(context, attrs);
+        }
+
+        FlowLayout(Context context, android.util.AttributeSet attrs, int defStyleAttr) {
+            super(context, attrs, defStyleAttr);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int widthSize = MeasureSpec.getSize(widthMeasureSpec);
+            int widthMode = MeasureSpec.getMode(widthMeasureSpec);
+            int heightMode = MeasureSpec.getMode(heightMeasureSpec);
+
+            int widthUsed = 0;
+            int lineHeight = 0;
+            int totalHeight = getPaddingTop() + getPaddingBottom();
+            int maxLineWidth = 0;
+
+            int childCount = getChildCount();
+            for (int i = 0; i < childCount; i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() == GONE) continue;
+
+                measureChildWithMargins(child, widthMeasureSpec, 0, heightMeasureSpec, totalHeight);
+                MarginLayoutParams lp = (MarginLayoutParams) child.getLayoutParams();
+                int childWidth = child.getMeasuredWidth() + lp.leftMargin + lp.rightMargin;
+                int childHeight = child.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
+
+                if (widthMode != MeasureSpec.UNSPECIFIED && widthUsed > 0 && widthUsed + childWidth > widthSize - getPaddingLeft() - getPaddingRight()) {
+                    totalHeight += lineHeight;
+                    maxLineWidth = Math.max(maxLineWidth, widthUsed);
+                    widthUsed = 0;
+                    lineHeight = 0;
+                }
+
+                widthUsed += childWidth;
+                lineHeight = Math.max(lineHeight, childHeight);
+            }
+
+            totalHeight += lineHeight;
+            maxLineWidth = Math.max(maxLineWidth, widthUsed);
+
+            int measuredWidth = widthMode == MeasureSpec.EXACTLY ? widthSize : maxLineWidth + getPaddingLeft() + getPaddingRight();
+            int measuredHeight = heightMode == MeasureSpec.EXACTLY ? MeasureSpec.getSize(heightMeasureSpec) : totalHeight;
+            setMeasuredDimension(measuredWidth, measuredHeight);
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            int availableWidth = right - left - getPaddingLeft() - getPaddingRight();
+            int x = getPaddingLeft();
+            int y = getPaddingTop();
+            int lineHeight = 0;
+
+            int childCount = getChildCount();
+            for (int i = 0; i < childCount; i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() == GONE) continue;
+
+                MarginLayoutParams lp = (MarginLayoutParams) child.getLayoutParams();
+                int childWidth = child.getMeasuredWidth();
+                int childHeight = child.getMeasuredHeight();
+
+                int childTotalWidth = childWidth + lp.leftMargin + lp.rightMargin;
+                int childTotalHeight = childHeight + lp.topMargin + lp.bottomMargin;
+
+                if (x > getPaddingLeft() && x + childTotalWidth > getPaddingLeft() + availableWidth) {
+                    x = getPaddingLeft();
+                    y += lineHeight;
+                    lineHeight = 0;
+                }
+
+                int childLeft = x + lp.leftMargin;
+                int childTop = y + lp.topMargin;
+                child.layout(childLeft, childTop, childLeft + childWidth, childTop + childHeight);
+
+                x += childTotalWidth;
+                lineHeight = Math.max(lineHeight, childTotalHeight);
+            }
+        }
+
+        @Override
+        protected LayoutParams generateDefaultLayoutParams() {
+            return new MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        }
+
+        @Override
+        protected LayoutParams generateLayoutParams(LayoutParams p) {
+            return new MarginLayoutParams(p);
+        }
+
+        @Override
+        public LayoutParams generateLayoutParams(android.util.AttributeSet attrs) {
+            return new MarginLayoutParams(getContext(), attrs);
+        }
+
+        @Override
+        protected boolean checkLayoutParams(LayoutParams p) {
+            return p instanceof MarginLayoutParams;
+        }
+    }
 }
