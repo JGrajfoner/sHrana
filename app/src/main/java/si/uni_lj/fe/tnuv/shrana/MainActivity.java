@@ -72,6 +72,10 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_KOLEDAR = "koledar";
     private static final String KEY_TIMERS = "casovniki";
 
+    private static final int COLOR_FIRE_ICON = 0xFFE65100;
+    private static final int COLOR_TIMER_DELETE = 0xFFE53935;
+    private static final int COLOR_TIMER_RESUME = 0xFF2E7D32;
+
     private FrameLayout contentFrame;
     private Button tabCalendar, tabShopping, tabRecipes, tabTimers, tabAssistant;
 
@@ -561,7 +565,7 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout stats = new LinearLayout(this);
         stats.setPadding(0, dp(8), 0, dp(8));
         stats.addView(createStat(R.drawable.ic_timer_24, formatRecipeDurationStyled(recipe.totalTime())));
-        stats.addView(createStat(0, "🔥 " + recipe.calories + " kcal"));
+        stats.addView(createStat(R.drawable.local_fire_department_24px, formatCaloriesStat(recipe.calories), COLOR_FIRE_ICON));
         root.addView(stats);
 
         root.addView(sectionTitle("Sestavine"));
@@ -621,11 +625,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private View createStat(int resId, CharSequence txt) {
+        return createStat(resId, txt, 0);
+    }
+
+    private View createStat(int resId, CharSequence txt, int tintColor) {
         LinearLayout l = new LinearLayout(this);
         l.setGravity(Gravity.CENTER_VERTICAL);
         l.setPadding(0, 0, dp(16), 0);
         if (resId != 0) {
             ImageView i = new ImageView(this); i.setImageResource(resId);
+            if (tintColor != 0) i.setColorFilter(tintColor);
             l.addView(i, new LinearLayout.LayoutParams(dp(18), dp(18)));
         }
         TextView t = paragraph(txt); t.setPadding(dp(4), 0, 0, 0);
@@ -896,7 +905,7 @@ public class MainActivity extends AppCompatActivity {
 
             title.setText(r.title); d.setText(r.description);
             stats.removeAllViews(); stats.addView(createStat(R.drawable.ic_timer_24, formatRecipeDurationStyled(r.totalTime())));
-            stats.addView(createStat(0, "🔥 " + r.calories));
+            stats.addView(createStat(R.drawable.local_fire_department_24px, formatCaloriesStat(r.calories), COLOR_FIRE_ICON));
             loadRecipeImage(i, r.imageUri);
 
             heart.setImageResource(r.favorite ? R.drawable.ic_favorite_24 : 0);
@@ -1061,7 +1070,7 @@ public class MainActivity extends AppCompatActivity {
         timeView.setText(formatTimerTime(getTimerRemainingMillis(timer)));
         topRow.addView(timeView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        ImageButton deleteButton = iconButton(android.R.drawable.ic_menu_close_clear_cancel, "Prekliči časovnik");
+        ImageButton deleteButton = iconButton(android.R.drawable.ic_menu_close_clear_cancel, "Prekliči časovnik", COLOR_TIMER_DELETE);
         deleteButton.setOnClickListener(v -> {
             timers.remove(timer);
             saveTimers();
@@ -1087,7 +1096,7 @@ public class MainActivity extends AppCompatActivity {
         actionRow.setOrientation(LinearLayout.HORIZONTAL);
         actionRow.setGravity(Gravity.END);
 
-        Button pauseButton = smallButton(timer.running ? "Pavza" : "Nadaljuj");
+        ImageButton pauseButton = iconButton(timer.running ? R.drawable.timer_pause_24px : R.drawable.timer_play_24px, timer.running ? "Pavza" : "Nadaljuj", timer.running ? COLOR_TIMER_DELETE : COLOR_TIMER_RESUME);
         pauseButton.setOnClickListener(v -> {
             if (timer.finished) {
                 return;
@@ -1101,8 +1110,7 @@ public class MainActivity extends AppCompatActivity {
 
             renderTimersContent();
         });
-        actionRow.addView(pauseButton);
-
+        actionRow.addView(pauseButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
         card.addView(actionRow);
 
         timerViewsById.put(timer.id, new TimerViews(timeView, pauseButton));
@@ -1119,13 +1127,13 @@ public class MainActivity extends AppCompatActivity {
             views.timeView.setText(formatTimerTime(getTimerRemainingMillis(timer)));
 
             if (timer.finished) {
-                views.pauseButton.setText("Končano");
                 views.pauseButton.setEnabled(false);
                 views.pauseButton.setAlpha(0.6f);
             } else {
                 views.pauseButton.setEnabled(true);
                 views.pauseButton.setAlpha(1f);
-                views.pauseButton.setText(timer.running ? "Pavza" : "Nadaljuj");
+                views.pauseButton.setImageResource(timer.running ? R.drawable.timer_pause_24px : R.drawable.timer_play_24px);
+                views.pauseButton.setColorFilter(timer.running ? COLOR_TIMER_DELETE : COLOR_TIMER_RESUME);
             }
         }
     }
@@ -1335,7 +1343,8 @@ public class MainActivity extends AppCompatActivity {
     private EditText input(String h) { EditText e = new EditText(this); e.setHint(h); e.setBackgroundResource(R.drawable.bg_input); e.setPadding(dp(12), 0, dp(12), 0); e.setTextColor(getColorCompat(R.color.shrana_text)); e.setHintTextColor(getColorCompat(R.color.shrana_border)); e.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))); return e; }
     private EditText multiInput(String h) { EditText e = input(h); e.setSingleLine(false); e.setMinLines(3); e.setGravity(Gravity.TOP); e.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(110))); return e; }
     private Button yellowButton(String s, int icon) { Button b = new Button(this); b.setText(s); b.setBackgroundResource(R.drawable.bg_button_yellow); b.setAllCaps(false); if (icon != 0) b.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0); b.setCompoundDrawablePadding(dp(6)); return b; }
-    private ImageButton iconButton(int i, String d) { ImageButton b = new ImageButton(this); b.setImageResource(i); b.setContentDescription(d); b.setBackgroundResource(R.drawable.bg_button_light); b.setPadding(dp(10), dp(10), dp(10), dp(10)); return b; }
+    private ImageButton iconButton(int i, String d) { return iconButton(i, d, 0); }
+    private ImageButton iconButton(int i, String d, int tintColor) { ImageButton b = new ImageButton(this); b.setImageResource(i); b.setContentDescription(d); b.setBackgroundResource(R.drawable.bg_button_light); if (tintColor != 0) b.setColorFilter(tintColor); b.setPadding(dp(10), dp(10), dp(10), dp(10)); return b; }
     private Button smallButton(String s) { Button b = new Button(this); b.setText(s); b.setAllCaps(false); b.setBackgroundResource(R.drawable.bg_button_light); b.setTextColor(getColorCompat(R.color.shrana_text)); return b; }
     private void markTab(Button s) { Button[] ts = {tabCalendar, tabShopping, tabRecipes, tabTimers, tabAssistant}; for (Button t : ts) { boolean sel = t == s; t.setBackgroundResource(sel ? R.drawable.bg_tab_selected : R.drawable.bg_tab_normal); t.setTextColor(getColorCompat(sel ? R.color.black : R.color.shrana_text)); } }
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
@@ -1366,6 +1375,12 @@ public class MainActivity extends AppCompatActivity {
             sb.append(" min");
         }
 
+        return sb;
+    }
+    private CharSequence formatCaloriesStat(int calories) {
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        appendBoldNumber(sb, Math.max(0, calories));
+        sb.append(" kcal");
         return sb;
     }
     private void appendBoldNumber(SpannableStringBuilder sb, int value) {
@@ -1561,9 +1576,9 @@ public class MainActivity extends AppCompatActivity {
     }
     private static class TimerViews {
         final TextView timeView;
-        final Button pauseButton;
+        final ImageButton pauseButton;
 
-        TimerViews(TextView timeView, Button pauseButton) {
+        TimerViews(TextView timeView, ImageButton pauseButton) {
             this.timeView = timeView;
             this.pauseButton = pauseButton;
         }
