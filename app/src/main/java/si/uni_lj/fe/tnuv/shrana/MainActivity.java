@@ -1,6 +1,7 @@
 package si.uni_lj.fe.tnuv.shrana;
 
 import android.app.AlertDialog;
+import android.app.TimePickerDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -8,7 +9,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.CountDownTimer;
+import android.os.Handler;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -29,6 +30,8 @@ import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.os.Looper;
+import android.os.SystemClock;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
@@ -64,6 +67,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_RECEPTI = "recepti";
     private static final String KEY_SEZNAM = "nakupovalni_seznam";
     private static final String KEY_KOLEDAR = "koledar";
+    private static final String KEY_TIMERS = "casovniki";
 
     private FrameLayout contentFrame;
     private Button tabCalendar, tabShopping, tabRecipes, tabTimers, tabAssistant;
@@ -71,10 +75,31 @@ public class MainActivity extends AppCompatActivity {
     private final ArrayList<Recipe> recipes = new ArrayList<>();
     private final ArrayList<Recipe> shownRecipes = new ArrayList<>();
     private final ArrayList<ShoppingItem> shoppingItems = new ArrayList<>();
+    private final ArrayList<TimerItem> timers = new ArrayList<>();
     private final Map<String, String> mealPlan = new HashMap<>();
 
     private SharedPreferences prefs;
-    private CountDownTimer currentTimer;
+    private final Handler timerUiHandler = new Handler(Looper.getMainLooper());
+    private final Map<String, TimerViews> timerViewsById = new HashMap<>();
+    private FrameLayout timersContentArea;
+    private final Runnable timerUiRefresh = new Runnable() {
+        @Override
+        public void run() {
+            if (currentScreen != Screen.TIMERS || timersContentArea == null) {
+                return;
+            }
+
+            ArrayList<String> finishedTimers = syncTimersToNow();
+            if (!finishedTimers.isEmpty()) {
+                renderTimersContent();
+                showFinishedTimersToast(finishedTimers);
+            } else {
+                updateVisibleTimers();
+            }
+
+            timerUiHandler.postDelayed(this, 1000);
+        }
+    };
 
     private boolean isFavoritesToggleOn = false;
     private String currentSearchQuery = "";
@@ -154,6 +179,7 @@ public class MainActivity extends AppCompatActivity {
         loadRecipes();
         loadShoppingItems();
         loadMealPlan();
+        loadTimers();
 
         tabCalendar.setOnClickListener(v -> showCalendar());
         tabShopping.setOnClickListener(v -> showShoppingList());
@@ -174,7 +200,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (currentTimer != null) currentTimer.cancel();
+        timerUiHandler.removeCallbacksAndMessages(null);
     }
 
     private void handleAppBack() {
@@ -634,22 +660,50 @@ public class MainActivity extends AppCompatActivity {
         root.addView(tIn);
 
         root.addView(sectionTitle("Čas priprave"));
-        LinearLayout prepTimes = new LinearLayout(this);
-        EditText pH = input("Ure"); pH.setInputType(InputType.TYPE_CLASS_NUMBER);
-        EditText pM = input("Min"); pM.setInputType(InputType.TYPE_CLASS_NUMBER);
-        if (editing != null) { pH.setText(String.valueOf(editing.prepTime / 60)); pM.setText(String.valueOf(editing.prepTime % 60)); }
-        prepTimes.addView(pH, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        prepTimes.addView(pM, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        root.addView(prepTimes);
+        int[] selectedPrepMinutes = {editing != null ? Math.max(0, editing.prepTime) : 0};
+        TextView prepTimeValue = paragraph("Priprava: " + formatMinutesAsHoursAndMinutes(selectedPrepMinutes[0]));
+        prepTimeValue.setPadding(0, 0, 0, dp(8));
+        root.addView(prepTimeValue);
+
+        Button pickPrepTime = smallButton("Izberi čas priprave");
+        pickPrepTime.setOnClickListener(v -> {
+            int initialHour = selectedPrepMinutes[0] / 60;
+            int initialMinute = selectedPrepMinutes[0] % 60;
+            new TimePickerDialog(
+                    this,
+                    (view, hourOfDay, minute) -> {
+                        selectedPrepMinutes[0] = (hourOfDay * 60) + minute;
+                        prepTimeValue.setText("Priprava: " + formatMinutesAsHoursAndMinutes(selectedPrepMinutes[0]));
+                    },
+                    initialHour,
+                    initialMinute,
+                    true
+            ).show();
+        });
+        root.addView(pickPrepTime);
 
         root.addView(sectionTitle("Čas kuhanja"));
-        LinearLayout cookTimes = new LinearLayout(this);
-        EditText cH = input("Ure"); cH.setInputType(InputType.TYPE_CLASS_NUMBER);
-        EditText cM = input("Min"); cM.setInputType(InputType.TYPE_CLASS_NUMBER);
-        if (editing != null) { cH.setText(String.valueOf(editing.cookTime / 60)); cM.setText(String.valueOf(editing.cookTime % 60)); }
-        cookTimes.addView(cH, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        cookTimes.addView(cM, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        root.addView(cookTimes);
+        int[] selectedCookMinutes = {editing != null ? Math.max(0, editing.cookTime) : 0};
+        TextView cookTimeValue = paragraph("Kuhanje: " + formatMinutesAsHoursAndMinutes(selectedCookMinutes[0]));
+        cookTimeValue.setPadding(0, 0, 0, dp(8));
+        root.addView(cookTimeValue);
+
+        Button pickCookTime = smallButton("Izberi čas kuhanja");
+        pickCookTime.setOnClickListener(v -> {
+            int initialHour = selectedCookMinutes[0] / 60;
+            int initialMinute = selectedCookMinutes[0] % 60;
+            new TimePickerDialog(
+                    this,
+                    (view, hourOfDay, minute) -> {
+                        selectedCookMinutes[0] = (hourOfDay * 60) + minute;
+                        cookTimeValue.setText("Kuhanje: " + formatMinutesAsHoursAndMinutes(selectedCookMinutes[0]));
+                    },
+                    initialHour,
+                    initialMinute,
+                    true
+            ).show();
+        });
+        root.addView(pickCookTime);
 
         EditText cal = input("Kalorije"); cal.setInputType(InputType.TYPE_CLASS_NUMBER);
         if (editing != null) cal.setText(String.valueOf(editing.calories));
@@ -729,8 +783,8 @@ public class MainActivity extends AppCompatActivity {
             Recipe r = editing != null ? editing : new Recipe();
             r.title = title;
             r.description = dIn.getText().toString().trim();
-            r.prepTime = getInt(pH, 0) * 60 + getInt(pM, 0);
-            r.cookTime = getInt(cH, 0) * 60 + getInt(cM, 0);
+            r.prepTime = selectedPrepMinutes[0];
+            r.cookTime = selectedCookMinutes[0];
             r.calories = getInt(cal, 0);
             r.steps = sIn.getText().toString().trim();
             r.imageUri = currentSelectedImageUri;
@@ -918,20 +972,328 @@ public class MainActivity extends AppCompatActivity {
         currentScreen = Screen.TIMERS;
         currentRecipeForBack = null;
 
-        markTab(tabTimers); contentFrame.removeAllViews();
+        markTab(tabTimers);
+        contentFrame.removeAllViews();
+
         LinearLayout root = createScreenRoot("Časovniki");
-        TextView tt = titleView("00:00"); tt.setTextSize(50); tt.setGravity(Gravity.CENTER); root.addView(tt);
-        EditText m = input("Minute"); m.setInputType(InputType.TYPE_CLASS_NUMBER); root.addView(m);
-        Button s = yellowButton("Začni", R.drawable.ic_timer_24);
-        s.setOnClickListener(v -> {
-            int mins = getInt(m, 0); if (mins <= 0) return;
-            if (currentTimer != null) currentTimer.cancel();
-            currentTimer = new CountDownTimer(mins * 60000L, 1000) {
-                @Override public void onTick(long ms) { tt.setText(formatTime(ms)); }
-                @Override public void onFinish() { tt.setText("00:00"); Toast.makeText(MainActivity.this, "Končano!", Toast.LENGTH_LONG).show(); }
-            }.start();
+
+        timersContentArea = new FrameLayout(this);
+        timersContentArea.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        root.addView(timersContentArea);
+
+        Button addTimer = yellowButton("Dodaj", R.drawable.ic_add_black_24);
+        addTimer.setOnClickListener(v -> showAddTimerDialog());
+        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        addParams.setMargins(dp(16), dp(8), dp(16), dp(12));
+        addParams.gravity = Gravity.END;
+        root.addView(addTimer, addParams);
+
+        contentFrame.addView(root);
+        renderTimersContent();
+
+        timerUiHandler.removeCallbacks(timerUiRefresh);
+        timerUiHandler.post(timerUiRefresh);
+    }
+
+    private void renderTimersContent() {
+        if (timersContentArea == null) {
+            return;
+        }
+
+        ArrayList<String> finishedTimers = syncTimersToNow();
+        timersContentArea.removeAllViews();
+        timerViewsById.clear();
+
+        if (timers.isEmpty()) {
+            LinearLayout emptyState = new LinearLayout(this);
+            emptyState.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            emptyState.setGravity(Gravity.CENTER);
+            emptyState.setPadding(dp(24), dp(24), dp(24), dp(24));
+
+            TextView instruction = paragraph("Klikni gumb Dodaj za nastavitev novega časovnika.");
+            instruction.setTextSize(18);
+            instruction.setGravity(Gravity.CENTER);
+            emptyState.addView(instruction);
+            timersContentArea.addView(emptyState);
+        } else {
+            ScrollView scrollView = new ScrollView(this);
+            scrollView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            LinearLayout timersListContainer = new LinearLayout(this);
+            timersListContainer.setOrientation(LinearLayout.VERTICAL);
+            timersListContainer.setPadding(dp(16), dp(6), dp(16), dp(16));
+            scrollView.addView(timersListContainer, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            for (TimerItem timer : timers) {
+                timersListContainer.addView(createTimerCard(timer));
+            }
+
+            timersContentArea.addView(scrollView);
+            updateVisibleTimers();
+        }
+
+        if (!finishedTimers.isEmpty()) {
+            showFinishedTimersToast(finishedTimers);
+        }
+    }
+
+    private View createTimerCard(TimerItem timer) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.bg_input);
+
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardParams.setMargins(0, 0, 0, dp(12));
+        card.setLayoutParams(cardParams);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView timeView = new TextView(this);
+        timeView.setTextColor(getColorCompat(R.color.shrana_text));
+        timeView.setTypeface(null, Typeface.BOLD);
+        timeView.setTextSize(34);
+        timeView.setText(formatTimerTime(getTimerRemainingMillis(timer)));
+        topRow.addView(timeView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        ImageButton deleteButton = iconButton(android.R.drawable.ic_menu_close_clear_cancel, "Prekliči časovnik");
+        deleteButton.setOnClickListener(v -> {
+            timers.remove(timer);
+            saveTimers();
+            renderTimersContent();
         });
-        root.addView(s); contentFrame.addView(root);
+        topRow.addView(deleteButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+        card.addView(topRow);
+
+        String timerName = timer.getDisplayName();
+        if (!timerName.isEmpty()) {
+            TextView nameView = paragraph(timerName);
+            nameView.setTextSize(18);
+            nameView.setPadding(0, dp(4), 0, dp(8));
+            card.addView(nameView);
+        } else {
+            View spacer = new View(this);
+            spacer.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6)));
+            card.addView(spacer);
+        }
+
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionRow.setGravity(Gravity.END);
+
+        Button pauseButton = smallButton(timer.running ? "Pavza" : "Nadaljuj");
+        pauseButton.setOnClickListener(v -> {
+            if (timer.finished) {
+                return;
+            }
+
+            if (timer.running) {
+                pauseTimer(timer);
+            } else {
+                resumeTimer(timer);
+            }
+
+            renderTimersContent();
+        });
+        actionRow.addView(pauseButton);
+
+        card.addView(actionRow);
+
+        timerViewsById.put(timer.id, new TimerViews(timeView, pauseButton));
+        return card;
+    }
+
+    private void updateVisibleTimers() {
+        for (TimerItem timer : timers) {
+            TimerViews views = timerViewsById.get(timer.id);
+            if (views == null) {
+                continue;
+            }
+
+            views.timeView.setText(formatTimerTime(getTimerRemainingMillis(timer)));
+
+            if (timer.finished) {
+                views.pauseButton.setText("Končano");
+                views.pauseButton.setEnabled(false);
+                views.pauseButton.setAlpha(0.6f);
+            } else {
+                views.pauseButton.setEnabled(true);
+                views.pauseButton.setAlpha(1f);
+                views.pauseButton.setText(timer.running ? "Pavza" : "Nadaljuj");
+            }
+        }
+    }
+
+    private void showAddTimerDialog() {
+        LinearLayout dialogContent = new LinearLayout(this);
+        dialogContent.setOrientation(LinearLayout.VERTICAL);
+        dialogContent.setPadding(dp(8), dp(8), dp(8), dp(0));
+
+        EditText nameInput = input("Ime (neobvezno)");
+        dialogContent.addView(nameInput);
+
+        TextView selectedDurationView = paragraph("Trajanje: še ni izbrano");
+        selectedDurationView.setTextSize(16);
+        selectedDurationView.setPadding(0, dp(12), 0, 0);
+        dialogContent.addView(selectedDurationView);
+
+        long[] selectedDurationMillis = {0L};
+        Button pickDurationButton = yellowButton("Izberi trajanje", R.drawable.ic_timer_24);
+        pickDurationButton.setOnClickListener(v -> {
+            int initialHours = (int) (selectedDurationMillis[0] / 3600000L);
+            int initialMinutes = (int) ((selectedDurationMillis[0] % 3600000L) / 60000L);
+
+            new TimePickerDialog(
+                    this,
+                    (view, hourOfDay, minute) -> {
+                        selectedDurationMillis[0] = (hourOfDay * 3600000L) + (minute * 60000L);
+                        selectedDurationView.setText("Trajanje: " + formatTimerTime(selectedDurationMillis[0]));
+                    },
+                    initialHours,
+                    initialMinutes,
+                    true
+            ).show();
+        });
+
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonParams.setMargins(0, dp(12), 0, 0);
+        dialogContent.addView(pickDurationButton, buttonParams);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Dodaj časovnik")
+                .setView(dialogContent)
+                .setPositiveButton("Dodaj", (d, w) -> {
+                    long totalMillis = selectedDurationMillis[0];
+
+                    if (totalMillis <= 0L) {
+                        Toast.makeText(this, "Izberi trajanje časovnika.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    TimerItem timer = new TimerItem();
+                    timer.name = nameInput.getText().toString().trim();
+                    timer.durationMillis = totalMillis;
+                    timer.remainingMillis = totalMillis;
+                    timer.running = true;
+                    timer.finished = false;
+                    timer.endAtMillis = SystemClock.elapsedRealtime() + totalMillis;
+
+                    timers.add(timer);
+                    saveTimers();
+                    renderTimersContent();
+                })
+                .setNegativeButton("Prekliči", null)
+                .show();
+    }
+
+    private void pauseTimer(TimerItem timer) {
+        if (!timer.running || timer.finished) {
+            return;
+        }
+
+        timer.remainingMillis = getTimerRemainingMillis(timer);
+        timer.running = false;
+        timer.endAtMillis = -1L;
+        saveTimers();
+    }
+
+    private void resumeTimer(TimerItem timer) {
+        if (timer.running || timer.finished) {
+            return;
+        }
+
+        if (timer.remainingMillis <= 0L) {
+            timer.remainingMillis = timer.durationMillis;
+        }
+
+        timer.running = true;
+        timer.endAtMillis = SystemClock.elapsedRealtime() + timer.remainingMillis;
+        saveTimers();
+    }
+
+    private ArrayList<String> syncTimersToNow() {
+        ArrayList<String> finishedTimers = new ArrayList<>();
+        long now = SystemClock.elapsedRealtime();
+
+        for (TimerItem timer : timers) {
+            if (timer.finished || !timer.running) {
+                continue;
+            }
+
+            long remaining = timer.endAtMillis - now;
+            if (remaining <= 0L) {
+                timer.running = false;
+                timer.finished = true;
+                timer.remainingMillis = 0L;
+                timer.endAtMillis = -1L;
+                finishedTimers.add(timer.getDisplayName());
+            }
+        }
+
+        if (!finishedTimers.isEmpty()) {
+            saveTimers();
+        }
+
+        return finishedTimers;
+    }
+
+    private void showFinishedTimersToast(ArrayList<String> finishedTimers) {
+        if (finishedTimers.isEmpty()) {
+            return;
+        }
+
+        String message;
+        if (finishedTimers.size() == 1) {
+            String name = finishedTimers.get(0);
+            message = name == null || name.trim().isEmpty() ? "Časovnik je končan!" : "Časovnik \"" + name + "\" je končan!";
+        } else {
+            message = "Končalo se je " + finishedTimers.size() + " časovnikov.";
+        }
+
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    private long getTimerRemainingMillis(TimerItem timer) {
+        if (timer == null) {
+            return 0L;
+        }
+
+        if (timer.finished) {
+            return 0L;
+        }
+
+        if (!timer.running) {
+            return Math.max(0L, timer.remainingMillis);
+        }
+
+        return Math.max(0L, timer.endAtMillis - SystemClock.elapsedRealtime());
+    }
+
+    private void loadTimers() {
+        timers.clear();
+
+        try {
+            JSONArray array = new JSONArray(prefs.getString(KEY_TIMERS, "[]"));
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject object = array.optJSONObject(i);
+                if (object != null) {
+                    timers.add(TimerItem.fromJson(object));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void saveTimers() {
+        JSONArray array = new JSONArray();
+        for (TimerItem timer : timers) {
+            array.put(timer.toJson());
+        }
+
+        prefs.edit().putString(KEY_TIMERS, array.toString()).apply();
     }
     private void showAssistant() {
         currentScreen = Screen.ASSISTANT;
@@ -976,7 +1338,13 @@ public class MainActivity extends AppCompatActivity {
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
     private int getColorCompat(int id) { return getResources().getColor(id, getTheme()); }
     private int getInt(EditText in, int def) { try { return Integer.parseInt(in.getText().toString().trim()); } catch (Exception e) { return def; } }
-    private String formatTime(long ms) { long s = ms / 1000; return String.format(Locale.ROOT, "%02d:%02d", s / 60, s % 60); }
+    private String formatMinutesAsHoursAndMinutes(int totalMinutes) {
+        int safeMinutes = Math.max(0, totalMinutes);
+        int hours = safeMinutes / 60;
+        int minutes = safeMinutes % 60;
+        return String.format(Locale.ROOT, "%02d:%02d", hours, minutes);
+    }
+    private String formatTimerTime(long ms) { long s = ms / 1000; long h = s / 3600; long m = (s % 3600) / 60; long sec = s % 60; return String.format(Locale.ROOT, "%02d:%02d:%02d", h, m, sec); }
 
     private void loadRecipes() {
         recipes.clear(); try {
@@ -1099,6 +1467,76 @@ public class MainActivity extends AppCompatActivity {
                     o.optString("amount", ""),
                     o.optString("unit", "")
             );
+        }
+    }
+    private static class TimerItem {
+        String id = UUID.randomUUID().toString();
+        String name = "";
+        long durationMillis = 0L;
+        long remainingMillis = 0L;
+        long endAtMillis = -1L;
+        boolean running = false;
+        boolean finished = false;
+
+        String getDisplayName() {
+            return name == null ? "" : name.trim();
+        }
+
+        JSONObject toJson() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("id", id);
+                o.put("name", name);
+                o.put("durationMillis", durationMillis);
+                o.put("remainingMillis", remainingMillis);
+                o.put("endAtMillis", endAtMillis);
+                o.put("running", running);
+                o.put("finished", finished);
+            } catch (Exception ignored) {
+            }
+            return o;
+        }
+
+        static TimerItem fromJson(JSONObject o) {
+            TimerItem timer = new TimerItem();
+            if (o == null) {
+                return timer;
+            }
+
+            timer.id = o.optString("id", UUID.randomUUID().toString());
+            if (timer.id == null || timer.id.trim().isEmpty() || timer.id.equals("null")) {
+                timer.id = UUID.randomUUID().toString();
+            }
+
+            timer.name = o.optString("name", "");
+            timer.durationMillis = Math.max(0L, o.optLong("durationMillis", 0L));
+            timer.remainingMillis = Math.max(0L, o.optLong("remainingMillis", timer.durationMillis));
+            timer.endAtMillis = o.optLong("endAtMillis", -1L);
+            timer.running = o.optBoolean("running", false);
+            timer.finished = o.optBoolean("finished", false);
+
+            if (timer.durationMillis <= 0L) {
+                timer.durationMillis = timer.remainingMillis;
+            }
+
+            if (timer.finished) {
+                timer.running = false;
+                timer.remainingMillis = 0L;
+                timer.endAtMillis = -1L;
+            } else if (timer.running && timer.endAtMillis <= 0L) {
+                timer.endAtMillis = SystemClock.elapsedRealtime() + timer.remainingMillis;
+            }
+
+            return timer;
+        }
+    }
+    private static class TimerViews {
+        final TextView timeView;
+        final Button pauseButton;
+
+        TimerViews(TextView timeView, Button pauseButton) {
+            this.timeView = timeView;
+            this.pauseButton = pauseButton;
         }
     }
     private static class ShoppingItem { String name; boolean checked; ShoppingItem(String n, boolean c) { name = n; checked = c; } }
